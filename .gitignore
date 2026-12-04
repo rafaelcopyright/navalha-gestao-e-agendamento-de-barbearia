@@ -1,0 +1,15 @@
+node_modules/
+dist/
+dist-demo/
+.env
+.env.*
+!.env.example
+supabase/.temp/
+coverage/
+
+# Materiais internos e saídas de QA local
+/DEMO-COMERCIAL.md
+/QA-HANDOFF.md
+/prompt.txt
+/reports/
+*.log

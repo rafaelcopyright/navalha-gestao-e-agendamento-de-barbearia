@@ -1,0 +1,13 @@
+import fs from 'node:fs/promises';
+import assert from 'node:assert/strict';
+const env = Object.fromEntries((await fs.readFile('.env.local', 'utf8')).split(/\r?\n/).filter(line => line.includes('=')).map(line => { const index = line.indexOf('='); return [line.slice(0,index).trim(),line.slice(index+1).trim()]; }));
+const checks = [];
+async function check(name, run) { await run(); checks.push(name); console.log(`PASS ${name}`); }
+await check('Servidor de desenvolvimento responde', async () => { const r=await fetch('http://localhost:3000'); assert.equal(r.status,200); assert.match(await r.text(),/src\/main.tsx/); });
+await check('Build de produção responde', async () => { const r=await fetch('http://localhost:4173'); assert.equal(r.status,200); assert.match(await r.text(),/assets\/index-/); });
+await check('Manifest instalável e ícones PNG válidos', async () => { const r=await fetch('http://localhost:4173/manifest.webmanifest'); assert.equal(r.status,200); const m=await r.json(); assert.equal(m.display,'standalone'); for (const icon of m.icons) { const image=await fetch(new URL(icon.src,'http://localhost:4173')); assert.equal(image.status,200); const bytes=new Uint8Array(await image.arrayBuffer()); assert.equal(Buffer.from(bytes.slice(0,8)).toString('hex'),'89504e470d0a1a0a'); } });
+await check('Service Worker gerado com precache', async () => { const r=await fetch('http://localhost:4173/sw.js'); assert.equal(r.status,200); const text=await r.text(); assert.match(text,/precacheAndRoute/); assert.match(text,/index.html/); });
+await check('Todos os assets do build acessíveis', async () => { const files=await fs.readdir('dist/assets'); for (const file of files) { const r=await fetch(`http://localhost:4173/assets/${file}`); assert.equal(r.status,200,file); } });
+await check('RPC pública real entrega catálogo sem dados privados', async () => { const r=await fetch(`${env.VITE_SUPABASE_URL}/rest/v1/rpc/app_snapshot`,{method:'POST',headers:{apikey:env.VITE_SUPABASE_PUBLISHABLE_KEY,'Content-Type':'application/json'},body:JSON.stringify({p_slug:env.VITE_SHOP_SLUG})}); assert.equal(r.status,200,await r.clone().text()); const s=await r.json(); assert.equal(s.shop.slug,env.VITE_SHOP_SLUG); assert.equal(s.identity.role,'client'); assert.equal(s.identity.userId,null); assert.equal(s.cash.length,0); assert.ok(s.services.length>0); for(const a of s.appointments){assert.equal(a.customer,'Horário ocupado');assert.equal(a.phone,'');} });
+await fs.mkdir('reports',{recursive:true});
+await fs.writeFile('reports/http-smoke.json',JSON.stringify({timestamp:new Date().toISOString(),passed:checks.length,checks,scope:'HTTP and static artifacts only. Browser, offline and installation behavior are pending chrome-devtools QA.'},null,2));
